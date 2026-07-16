@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>3D 粒子空间</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #000; font-family: "Microsoft YaHei", sans-serif; }
+    #mainCanvas { position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 0; }
+
+    #taskbar { position: fixed; bottom: 0; left: 0; width: 100%; height: 52px; background: rgba(20,20,28,0.92); backdrop-filter: blur(12px); border-top: 1px solid rgba(255,255,255,0.08); display: flex; align-items: center; justify-content: center; gap: 6px; z-index: 50; padding: 0 12px; }
+    .tb-btn { display: flex; align-items: center; gap: 6px; padding: 7px 14px; border: none; border-radius: 8px; background: rgba(255,255,255,0.06); color: #ccc; font-size: 13px; cursor: pointer; transition: all 0.2s; white-space: nowrap; }
+    .tb-btn:hover { background: rgba(255,255,255,0.12); color: #fff; }
+    .tb-btn.active { background: rgba(76,175,80,0.25); color: #4caf50; border: 1px solid rgba(76,175,80,0.4); }
+
+    .float-panel { display: none; position: fixed; bottom: 64px; left: 50%; transform: translateX(-50%); background: rgba(28,28,38,0.96); backdrop-filter: blur(16px); border: 1px solid rgba(255,255,255,0.1); border-radius: 14px; padding: 16px 20px; color: #eee; z-index: 51; min-width: 300px; max-width: 400px; box-shadow: 0 8px 32px rgba(0,0,0,0.5); }
+    .float-panel.open { display: block; }
+    .float-panel h3 { font-size: 14px; margin-bottom: 12px; color: #4caf50; border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 8px; }
+    .ctrl-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+    .ctrl-row label { font-size: 12px; color: #aaa; min-width: 70px; }
+    .ctrl-row select, .ctrl-row input[type="range"] { flex: 1; margin-left: 8px; }
+    .ctrl-row select { background: #2a2a3a; color: #eee; border: 1px solid #444; border-radius: 6px; padding: 4px 6px; font-size: 12px; }
+    .ctrl-row input[type="range"] { -webkit-appearance: none; height: 4px; background: #444; border-radius: 2px; outline: none; }
+    .ctrl-row input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; background: #4caf50; border-radius: 50%; cursor: pointer; }
+    .ctrl-row input[type="color"] { width: 32px; height: 24px; border: 1px solid #555; border-radius: 4px; background: none; cursor: pointer; padding: 1px; }
+    .ctrl-row .val { font-size: 11px; color: #888; min-width: 30px; text-align: right; }
+    .panel-btn { display: inline-block; padding: 6px 14px; border: none; border-radius: 6px; cursor: pointer; font-size: 12px; margin: 2px 3px 2px 0; }
+    .panel-btn.primary { background: #4caf50; color: #fff; }
+    .panel-btn.secondary { background: rgba(255,255,255,0.1); color: #ccc; }
+    .panel-btn.danger { background: #e53935; color: #fff; }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 6px; }
+
+    #cameraHint { position: fixed; top: 12px; left: 12px; background: rgba(0,0,0,0.55); backdrop-filter: blur(8px); color: rgba(255,255,255,0.65); padding: 8px 12px; border-radius: 8px; font-size: 11px; z-index: 200; line-height: 1.7; pointer-events: none; }
+    #cameraHint kbd { background: rgba(255,255,255,0.15); padding: 1px 5px; border-radius: 3px; font-family: monospace; font-size: 10px; }
+    #cameraInfo { position: fixed; top: 12px; right: 12px; background: rgba(0,0,0,0.45); color: rgba(255,255,255,0.45); padding: 4px 10px; border-radius: 6px; font-size: 10px; z-index: 200; pointer-events: none; font-family: monospace; }
+    #fps { position: fixed; top: 36px; right: 12px; background: rgba(0,0,0,0.45); color: rgba(255,255,255,0.35); padding: 2px 8px; border-radius: 4px; font-size: 10px; z-index: 200; pointer-events: none; font-family: monospace; }
+    #recordIndicator { display: none; position: fixed; top: 12px; left: 50%; transform: translateX(-50%); background: rgba(220,20,20,0.9); color: #fff; padding: 6px 20px; border-radius: 16px; font-size: 13px; z-index: 200; font-weight: bold; animation: pulse 1s infinite; }
+    #recordIndicator.active { display: block; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.5} }
+
+    #edgeModal { display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.7); z-index:300; justify-content:center; align-items:center; }
+    #edgeModal .modal-box { background:#222; border-radius:12px; padding:20px; max-width:500px; text-align:center; color:#fff; }
+    #edgeModal canvas { max-width:100%; border:1px solid #555; margin:8px 0; }
+
+    #drawToolbar { visibility:hidden; pointer-events:none; position:fixed; left:12px; top:50%; transform:translateY(-50%); background:rgba(20,20,28,0.92); backdrop-filter:blur(12px); border:1px solid rgba(255,255,255,0.08); border-radius:12px; padding:8px; z-index:60; display:flex; flex-direction:column; gap:4px; }
+    #drawToolbar.active { visibility:visible; pointer-events:auto; }
+    #drawToolbar .tool-btn { width:40px; height:40px; border:none; border-radius:8px; background:rgba(255,255,255,0.06); color:#ccc; font-size:18px; cursor:pointer; display:flex; align-items:center; justify-content:center; }
+    #drawToolbar .tool-btn:hover { background:rgba(255,255,255,0.12); color:#fff; }
+    #drawToolbar .tool-btn.active { background:rgba(76,175,80,0.3); color:#4caf50; border:1px solid rgba(76,175,80,0.4); }
+
+    #drawCanvas { position:fixed; top:0; left:0; width:100%; height:calc(100% - 52px); z-index:45; visibility:hidden; pointer-events:none; }
+    #drawCanvas.active { visibility:visible; pointer-events:auto; }
+
+    #panelDraw .shape-list { max-height:120px; overflow-y:auto; margin:6px 0; }
+    #panelDraw .shape-item { display:flex; align-items:center; justify-content:space-between; padding:4px 8px; margin:2px 0; background:rgba(255,255,255,0.04); border-radius:6px; font-size:11px; cursor:pointer; }
+    #panelDraw .shape-item:hover { background:rgba(255,255,255,0.08); }
+    #panelDraw .shape-item.selected { background:rgba(76,175,80,0.2); border:1px solid rgba(76,175,80,0.3); }
+    #panelDraw .shape-item .del-btn { color:#e53935; cursor:pointer; padding:0 4px; }
+  </style>
+</head>
+<body>
+  <canvas id="mainCanvas"></canvas>
+
+  <div id="cameraHint">
+    <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 飞行移动 &nbsp;
+    <kbd>空格/Shift</kbd> 升降 &nbsp;
+    <kbd>中键拖拽</kbd> 旋转 &nbsp;
+    <kbd>滚轮</kbd> 缩放
+  </div>
+  <div id="cameraInfo">X:0 Y:0 Z:0</div>
+  <div id="fps">-- FPS</div>
+  <div id="recordIndicator">&#x1F534; 录制中</div>
+  <input type="file" id="edgeFileInput" accept="image/*" style="display:none">
+
+  <div id="edgeModal">
+    <div class="modal-box">
+      <h3>描边预览</h3>
+      <canvas id="edgePreview"></canvas><br>
+      <button class="panel-btn primary" id="btnApplyEdge">放入 3D 空间</button>
+      <button class="panel-btn secondary" id="btnCloseEdge">关闭</button>
+    </div>
+  </div>
+
+  <div id="drawToolbar">
+    <button class="tool-btn active" data-tool="freehand" title="自由绘制">&#9998;</button>
+    <button class="tool-btn" data-tool="line" title="直线">&#9585;</button>
+    <button class="tool-btn" data-tool="curve" title="曲线">&#12336;</button>
+    <button class="tool-btn" data-tool="circle" title="圆形">&#9711;</button>
+    <button class="tool-btn" data-tool="rect" title="方形">&#9634;</button>
+    <button class="tool-btn" data-tool="ellipse" title="椭圆">&#9711;</button>
+    <button class="tool-btn" data-tool="star" title="星星">&#9733;</button>
+    <button class="tool-btn" data-tool="polyline" title="折线">&#10010;</button>
+    <button class="tool-btn" data-tool="select" title="选择/移动">&#9995;</button>
+    <button class="tool-btn" data-tool="emitter" title="放置发射源">&#9889;</button>
+  </div>
+  <canvas id="drawCanvas"></canvas>
+
+  <div id="taskbar">
+    <button class="tb-btn" id="btnMode" style="background:rgba(76,175,80,0.25);color:#4caf50;border:1px solid rgba(76,175,80,0.4);">&#9654; 演示模式</button>
+    <button class="tb-btn" data-panel="panelBasic">&#9881; 基础设置</button>
+    <button class="tb-btn" data-panel="panelEdge">&#127912; 图像描边</button>
+    <button class="tb-btn" data-panel="panelDraw">&#9998; 路径绘制</button>
+    <button class="tb-btn" data-panel="panelRecord">&#9210; 录制导出</button>
+  </div>
+
+  <div class="float-panel" id="panelBasic">
+    <h3>&#9881; 粒子设置</h3>
+    <div class="ctrl-row"><label>粒子数量</label><input type="range" id="ctrlCount" min="200" max="10000" step="100" value="800"><span class="val" id="valCount">800</span></div>
+    <div class="ctrl-row"><label>运动速度</label><input type="range" id="ctrlSpeed" min="0" max="10" step="0.1" value="0.8"><span class="val" id="valSpeed">0.8</span></div>
+    <div class="ctrl-row"><label>粒子大小</label><input type="range" id="ctrlSize" min="0.5" max="4" step="0.1" value="1.2"><span class="val" id="valSize">1.2</span></div>
+    <div class="ctrl-row"><label>粒子颜色</label><input type="color" id="ctrlColor" value="#ffffff"></div>
+    <div class="ctrl-row"><label>背景颜色</label><input type="color" id="ctrlBg" value="#000000"></div>
+    <div class="ctrl-row"><label>渲染距离</label><input type="range" id="ctrlRange" min="200" max="2000" step="50" value="600"><span class="val" id="valRange">600</span></div>
+    <div class="ctrl-row"><label>星空粒子</label><select id="ctrlBgP"><option value="on">开启</option><option value="off">关闭</option></select></div>
+    <div class="ctrl-row"><label>运动模式</label><select id="ctrlDir"><option value="random">随机飘浮</option><option value="forward">向前飞行</option><option value="upward">向上飘升</option><option value="vortex">漩涡旋转</option><option value="orbit">环绕轨道</option><option value="bounce">弹跳碰撞</option><option value="attract">中心吸引</option><option value="scatter">爆炸散射</option><option value="wave">波浪起伏</option><option value="gravity">重力下落</option></select></div>
+    <div class="ctrl-row"><label>发光效果</label><select id="ctrlGlow"><option value="on">开启</option><option value="off">关闭</option></select></div>
+    <div class="ctrl-row"><label>残影拖尾</label><input type="range" id="ctrlTrail" min="0" max="0.95" step="0.05" value="0"><span class="val" id="valTrail">关</span></div>
+    <div class="ctrl-row"><label>3D湍流</label><input type="range" id="ctrlTurbulence" min="0" max="5" step="0.1" value="0"><span class="val" id="valTurbulence">0</span></div>
+    <div class="ctrl-row"><label>加色发光</label><select id="ctrlAdditive"><option value="off">关闭</option><option value="on">开启</option></select></div>
+    <div class="ctrl-row"><label>粒子材质</label><select id="ctrlParticleStyle"><option value="dot">经典圆点</option><option value="smoke">全息烟雾</option><option value="fire">动态火星</option></select></div>
+  </div>
+
+  <div class="float-panel" id="panelEdge">
+    <h3>&#127912; 图像描边粒子</h3>
+    <p style="font-size:11px;color:#888;margin-bottom:8px;">上传图片 → 边缘检测 → 粒子沿描边运动 → 拖拽摆放位置</p>
+    <div class="ctrl-row"><label>图层数量</label><span class="val" id="edgeLayerCount">0</span></div>
+    <div class="ctrl-row"><label>粒子模式</label><select id="ctrlEdgeMode"><option value="multi">多粒子流</option><option value="single">单粒子</option></select></div>
+    <div class="ctrl-row"><label>运动规律</label><select id="ctrlEdgePattern"><option value="wave">波浪扫描</option><option value="flow">流光追踪</option><option value="breathe">呼吸脉冲</option><option value="twinkle">星光闪烁</option><option value="ripple">涟漪扩散</option><option value="spiral">螺旋旋转</option><option value="static">静态粒子</option></select></div>
+    <div class="ctrl-row"><label>粒子浓度</label><input type="range" id="ctrlEdgeDensity" min="5" max="120" step="1" value="30"><span class="val" id="valEdgeDensity">30</span></div>
+    <div class="ctrl-row"><label>流动速度</label><input type="range" id="ctrlEdgeSpeed" min="0.1" max="3" step="0.1" value="0.8"><span class="val" id="valEdgeSpeed">0.8</span></div>
+    <div class="ctrl-row"><label>图片缩放</label><input type="range" id="ctrlEdgeScale" min="0.2" max="5" step="0.1" value="1.2"><span class="val" id="valEdgeScale">1.2</span></div>
+    <div class="ctrl-row"><label>X轴旋转</label><input type="range" id="ctrlEdgeRotX" min="-180" max="180" step="1" value="0"><span class="val" id="valEdgeRotX">0°</span></div>
+    <div class="ctrl-row"><label>Y轴旋转</label><input type="range" id="ctrlEdgeRotY" min="-180" max="180" step="1" value="0"><span class="val" id="valEdgeRotY">0°</span></div>
+    <div class="ctrl-row"><label>粒子颜色</label><input type="color" id="ctrlEdgeColor" value="#4caf50"></div>
+    <div class="ctrl-row"><label>显示原图虚影</label><select id="ctrlShowBgImg"><option value="on" selected>显示</option><option value="off">隐藏</option></select></div>
+    <div class="btn-row"><button class="panel-btn primary" id="btnUploadEdge">上传图片描边</button><button class="panel-btn secondary" id="btnDeleteLayer">删除选中图层</button><button class="panel-btn danger" id="btnClearEdges">清空全部</button></div>
+  </div>
+
+  <div class="float-panel" id="panelDraw">
+    <h3>&#9998; 路径绘制</h3>
+    <p style="font-size:11px;color:#888;margin-bottom:8px;">开启绘制工具后，在修改模式下可用工具栏绘制路径。</p>
+    <div class="ctrl-row"><label>绘制工具</label><select id="ctrlDrawEnabled"><option value="off">关闭</option><option value="on">开启</option></select></div>
+    <div class="ctrl-row"><label>显示路径</label><select id="ctrlDrawVisible"><option value="on">显示</option><option value="off">隐藏</option></select></div>
+    <div class="ctrl-row"><label>粒子浓度</label><input type="range" id="ctrlDrawDensity" min="10" max="200" step="5" value="50"><span class="val" id="valDrawDensity">50</span></div>
+    <div class="ctrl-row"><label>粒子速度</label><input type="range" id="ctrlDrawSpeed" min="0.1" max="3" step="0.1" value="1"><span class="val" id="valDrawSpeed">1</span></div>
+    <div class="ctrl-row"><label>运动规律</label><select id="ctrlDrawPattern"><option value="flow">流光追踪</option><option value="static">静态粒子</option><option value="wave">波浪扫描</option></select></div>
+    <div class="ctrl-row"><label>粒子大小</label><input type="range" id="ctrlDrawSize" min="0.3" max="4" step="0.1" value="1"><span class="val" id="valDrawSize">1</span></div>
+    <div class="ctrl-row"><label>粒子颜色</label><input type="color" id="ctrlDrawColor" value="#ff9800"></div>
+    <div class="ctrl-row"><label>发射数量</label><input type="range" id="ctrlEmitCount" min="1" max="50" step="1" value="10"><span class="val" id="valEmitCount">10</span></div>
+    <div class="ctrl-row"><label>发射速度</label><input type="range" id="ctrlEmitSpeed" min="0.1" max="5" step="0.1" value="1"><span class="val" id="valEmitSpeed">1</span></div>
+    <div class="shape-list" id="shapeList"></div>
+    <div class="btn-row"><button class="panel-btn secondary" id="btnCombine">组合选中</button><button class="panel-btn secondary" id="btnSplit">拆解组合</button><button class="panel-btn danger" id="btnClearDraw">清空全部</button></div>
+  </div>
+
+  <div class="float-panel" id="panelRecord">
+    <h3>&#9210; 录制导出</h3>
+    <p style="font-size:11px;color:#888;margin-bottom:8px;">录制 3D 粒子画面为 WebM 视频。</p>
+    <div class="btn-row"><button class="panel-btn primary" id="btnRecStart">开始录制</button><button class="panel-btn secondary" id="btnRecStop">停止下载</button></div>
+  </div>
+
+  <script type="module" src="src/app.js"></script>
+</body>
+</html>

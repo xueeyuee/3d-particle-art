@@ -1,0 +1,917 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>粒子生成器</title>
+  <script src="https://cdn.jsdelivr.net/npm/tsparticles-engine@2/tsparticles.engine.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tsparticles@2/tsparticles.bundle.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/gif.js@0.2.0/dist/gif.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #111; font-family: "Microsoft YaHei", "PingFang SC", sans-serif; }
+    #tsparticles { position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 0; }
+
+    /* 底部任务栏 */
+    #taskbar { position: fixed; bottom: 0; left: 0; width: 100%; height: 56px; background: rgba(20,20,28,0.92); backdrop-filter: blur(12px); border-top: 1px solid rgba(255,255,255,0.08); display: flex; align-items: center; justify-content: center; gap: 6px; z-index: 50; padding: 0 12px; }
+    .tb-btn { display: flex; align-items: center; gap: 6px; padding: 8px 16px; border: none; border-radius: 8px; background: rgba(255,255,255,0.06); color: #ccc; font-size: 13px; cursor: pointer; transition: all 0.2s; white-space: nowrap; }
+    .tb-btn:hover { background: rgba(255,255,255,0.12); color: #fff; }
+    .tb-btn.active { background: rgba(76,175,80,0.25); color: #4caf50; border: 1px solid rgba(76,175,80,0.4); }
+    .tb-btn .ico { font-size: 16px; }
+
+    /* 浮动面板 */
+    .float-panel { display: none; position: fixed; bottom: 68px; left: 50%; transform: translateX(-50%); background: rgba(28,28,38,0.96); backdrop-filter: blur(16px); border: 1px solid rgba(255,255,255,0.1); border-radius: 14px; padding: 20px 24px; color: #eee; z-index: 51; min-width: 320px; max-width: 420px; box-shadow: 0 8px 32px rgba(0,0,0,0.5); }
+    .float-panel.open { display: block; }
+    .float-panel h3 { font-size: 15px; margin-bottom: 14px; color: #4caf50; border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 8px; }
+
+    /* 表单控件 */
+    .ctrl-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+    .ctrl-row label { font-size: 13px; color: #aaa; min-width: 80px; }
+    .ctrl-row select, .ctrl-row input[type="range"] { flex: 1; margin-left: 10px; }
+    .ctrl-row select { background: #2a2a3a; color: #eee; border: 1px solid #444; border-radius: 6px; padding: 5px 8px; font-size: 13px; }
+    .ctrl-row input[type="range"] { -webkit-appearance: none; height: 4px; background: #444; border-radius: 2px; outline: none; }
+    .ctrl-row input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; background: #4caf50; border-radius: 50%; cursor: pointer; }
+    .ctrl-row input[type="color"] { width: 36px; height: 28px; border: 1px solid #555; border-radius: 6px; background: none; cursor: pointer; padding: 2px; }
+    .ctrl-row .val { font-size: 12px; color: #888; min-width: 36px; text-align: right; }
+
+    .panel-btn { display: inline-block; padding: 7px 16px; border: none; border-radius: 6px; cursor: pointer; font-size: 13px; margin: 3px 4px 3px 0; transition: all 0.15s; }
+    .panel-btn.primary { background: #4caf50; color: #fff; }
+    .panel-btn.primary:hover { background: #43a047; }
+    .panel-btn.secondary { background: rgba(255,255,255,0.1); color: #ccc; }
+    .panel-btn.secondary:hover { background: rgba(255,255,255,0.18); }
+    .panel-btn.danger { background: #e53935; color: #fff; }
+    .panel-btn.danger:hover { background: #c62828; }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+
+    /* 其他层 */
+    #emitterLayer { position:fixed; top:0; left:0; width:100%; height:100%; z-index:5; pointer-events:none; }
+    .emitter-img { position:absolute; width:60px; height:60px; object-fit:contain; cursor:grab; pointer-events:auto; border:2px dashed rgba(255,255,255,0.4); border-radius:6px; user-select:none; -webkit-user-drag:none; }
+    .emitter-img:active { cursor:grabbing; border-color:#4caf50; }
+    #perspectiveWrapper { position:fixed; top:0; left:0; width:100%; height:100%; perspective:1200px; z-index:0; }
+    #perspectiveWrapper.enable3d #tsparticles { transition:transform 0.1s ease-out; }
+    #drawCanvas { position:fixed; top:0; left:0; width:100%; height:100%; z-index:8; display:none; cursor:crosshair; }
+    #drawCanvas.active { display:block; }
+    #recordIndicator { display:none; position:fixed; top:16px; left:50%; transform:translateX(-50%); background:rgba(220,20,20,0.9); color:#fff; padding:8px 24px; border-radius:20px; font-size:15px; z-index:200; font-weight:bold; animation:pulse 1s infinite; }
+    #recordIndicator.active { display:block; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.5} }
+
+    .modal-overlay { display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.7); z-index:100; justify-content:center; align-items:center; }
+    .modal-overlay.active { display:flex; }
+    .modal-box { background:#222; border-radius:12px; padding:24px; max-width:600px; text-align:center; color:#fff; }
+    .modal-box h3 { margin-bottom:12px; }
+    .modal-box canvas { max-width:100%; border:1px solid #555; margin-bottom:12px; }
+    .modal-box button { padding:8px 20px; margin:4px; border:none; border-radius:6px; cursor:pointer; font-size:14px; }
+    .modal-box .btn-apply { background:#4caf50; color:#fff; }
+    .modal-box .btn-close { background:#666; color:#fff; }
+    #cameraHint { position:fixed; top:16px; left:16px; background:rgba(0,0,0,0.55); backdrop-filter:blur(8px); color:rgba(255,255,255,0.7); padding:10px 16px; border-radius:10px; font-size:12px; z-index:200; line-height:1.8; pointer-events:none; }
+    #cameraHint kbd { background:rgba(255,255,255,0.15); padding:2px 6px; border-radius:4px; font-family:monospace; font-size:11px; }
+    #cameraInfo { position:fixed; top:16px; right:16px; background:rgba(0,0,0,0.45); color:rgba(255,255,255,0.5); padding:6px 12px; border-radius:8px; font-size:11px; z-index:200; pointer-events:none; font-family:monospace; }
+  </style>
+</head>
+<body>
+  <div id="perspectiveWrapper">
+    <div id="tsparticles"></div>
+  </div>
+  <input type="file" id="customImageInput" accept="image/*" style="display:none">
+  <input type="file" id="preprocessInput" accept="image/*" style="display:none">
+  <input type="file" id="emitterImgInput" accept="image/*" style="display:none">
+  <div id="emitterLayer"></div>
+  <canvas id="drawCanvas"></canvas>
+
+  <div id="recordIndicator">&#x1F534; 正在录制中</div>
+  <div id="cameraHint">
+    <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> 移动视角<br>
+    <kbd>滚轮</kbd> 缩放进入空间
+  </div>
+  <div id="cameraInfo">X:0 Y:0 Z:1.00</div>
+
+  <div class="modal-overlay" id="edgeModal">
+    <div class="modal-box">
+      <h3>描边预览</h3>
+      <canvas id="edgePreview"></canvas>
+      <br>
+      <button class="btn-apply" id="btnApplyPath">应用为粒子路径</button>
+      <button class="btn-close" id="btnCloseModal">关闭</button>
+    </div>
+  </div>
+
+  <!-- ========== 底部任务栏 ========== -->
+  <div id="taskbar">
+    <button class="tb-btn" data-panel="panelBasic"><span class="ico">&#9881;</span> 基础设置</button>
+    <button class="tb-btn" data-panel="panelImage"><span class="ico">&#127912;</span> 图像预处理</button>
+    <button class="tb-btn" data-panel="panelMulti"><span class="ico">&#128444;</span> 多图层编排</button>
+    <button class="tb-btn" data-panel="panel3d"><span class="ico">&#127756;</span> 3D空间</button>
+    <button class="tb-btn" data-panel="panelPath"><span class="ico">&#9998;</span> 路径绘制</button>
+    <button class="tb-btn" data-panel="panelRecord"><span class="ico">&#9210;</span> 录制导出</button>
+  </div>
+
+  <!-- ========== 基础设置面板 ========== -->
+  <div class="float-panel" id="panelBasic">
+    <h3>&#9881; 基础设置</h3>
+    <div class="ctrl-row">
+      <label>粒子形状</label>
+      <select id="ctrlShape">
+        <option value="circle">圆形</option>
+        <option value="square">方形</option>
+        <option value="triangle">三角</option>
+        <option value="star">星形</option>
+        <option value="image">自定义图片</option>
+      </select>
+    </div>
+    <div class="ctrl-row">
+      <label>运动速度</label>
+      <input type="range" id="ctrlSpeed" min="0" max="20" step="0.1" value="2">
+      <span class="val" id="valSpeed">2</span>
+    </div>
+    <div class="ctrl-row">
+      <label>运动方向</label>
+      <select id="ctrlDir">
+        <option value="none">无</option>
+        <option value="top">向上</option>
+        <option value="bottom">向下</option>
+        <option value="right">向右</option>
+        <option value="left">向左</option>
+      </select>
+    </div>
+    <div class="ctrl-row">
+      <label>粒子浓度</label>
+      <input type="range" id="ctrlDensity" min="10" max="500" step="1" value="50">
+      <span class="val" id="valDensity">50</span>
+    </div>
+    <div class="ctrl-row">
+      <label>粒子颜色</label>
+      <input type="color" id="ctrlPColor" value="#ffffff">
+    </div>
+    <div class="ctrl-row">
+      <label>背景颜色</label>
+      <input type="color" id="ctrlBgColor" value="#111111">
+    </div>
+    <div class="btn-row">
+      <button class="panel-btn secondary" id="btnUploadShape">上传自定义图案</button>
+    </div>
+  </div>
+
+  <!-- ========== 图像预处理面板 ========== -->
+  <div class="float-panel" id="panelImage">
+    <h3>&#127912; 图像预处理工具</h3>
+    <p style="font-size:12px;color:#888;margin-bottom:12px;">上传图片后自动进行 Sobel 边缘检测，生成黑白描边图。</p>
+    <div class="btn-row">
+      <button class="panel-btn primary" id="btnPreprocess">上传图片描边</button>
+    </div>
+  </div>
+
+  <!-- ========== 多图层编排面板 ========== -->
+  <div class="float-panel" id="panelMulti">
+    <h3>&#128444; 多图层编排</h3>
+    <p style="font-size:12px;color:#888;margin-bottom:8px;">上传描边图片，每张独立管理，拖拽移动时粒子流跟随偏移。</p>
+    <div class="ctrl-row">
+      <label>图层数量</label>
+      <span class="val" id="layerCount" style="min-width:auto;">0</span>
+    </div>
+    <div class="btn-row">
+      <button class="panel-btn primary" id="btnAddEdgeLayer">添加新描边图像</button>
+      <button class="panel-btn danger" id="btnClearLayers">清空所有图层</button>
+    </div>
+  </div>
+
+  <!-- ========== 3D空间面板 ========== -->
+  <div class="float-panel" id="panel3d">
+    <h3>&#127756; 3D空间与深度</h3>
+    <div class="ctrl-row">
+      <label>空间纵深感</label>
+      <input type="range" id="ctrlDepth" min="0" max="100" step="1" value="0">
+      <span class="val" id="valDepth">0</span>
+    </div>
+    <div class="ctrl-row">
+      <label>3D旋转/透视</label>
+      <select id="ctrl3d">
+        <option value="off">关闭</option>
+        <option value="on">开启</option>
+      </select>
+    </div>
+  </div>
+
+  <!-- ========== 路径绘制面板 ========== -->
+  <div class="float-panel" id="panelPath">
+    <h3>&#9998; 路径绘制与追踪</h3>
+    <div class="ctrl-row">
+      <label>轨迹来源</label>
+      <select id="ctrlPathMode">
+        <option value="手动绘制轨迹">手动绘制轨迹</option>
+        <option value="自动识别图片轨迹">自动识别图片轨迹</option>
+      </select>
+    </div>
+    <div class="ctrl-row">
+      <label>起始模式</label>
+      <select id="ctrlPathStart">
+        <option value="单点开始">单点开始</option>
+        <option value="多点开始">多点开始</option>
+      </select>
+    </div>
+    <div class="ctrl-row">
+      <label>手绘颜色</label>
+      <input type="color" id="ctrlDrawColor" value="#4caf50">
+    </div>
+    <div class="btn-row">
+      <button class="panel-btn secondary" id="btnToggleDraw">开启手绘模式</button>
+      <button class="panel-btn primary" id="btnStartPath">启动路径动画</button>
+      <button class="panel-btn danger" id="btnClearPath">清除路径</button>
+    </div>
+  </div>
+
+  <!-- ========== 录制导出面板 ========== -->
+  <div class="float-panel" id="panelRecord">
+    <h3>&#9210; 录制与导出</h3>
+    <p style="font-size:12px;color:#888;margin-bottom:12px;">录制粒子画布画面，支持 WebM 视频和 GIF 动画导出。</p>
+    <div class="btn-row">
+      <button class="panel-btn primary" id="btnRecStart">开始录制</button>
+      <button class="panel-btn secondary" id="btnRecMp4">停止并下载 MP4</button>
+      <button class="panel-btn secondary" id="btnRecGif">录制 5秒 GIF</button>
+    </div>
+  </div>
+
+  <script>
+    (async () => {
+      const config = {
+        fullScreen: { enable: true, zIndex: 0 },
+        background: { color: "#111111" },
+        particles: {
+          number: { value: 50 },
+          color: { value: "#ffffff" },
+          shape: { type: "circle", image: { src: "", width: 100, height: 100 } },
+          opacity: { value: { min: 0.3, max: 1 } },
+          size: { value: { min: 2, max: 6 } },
+          move: { enable: true, speed: 2, direction: "none", outModes: "bounce" }
+        },
+        emitters: [],
+        detectRetina: true
+      };
+
+      await tsParticles.load("tsparticles", config);
+
+      async function reload() {
+        await tsParticles.load("tsparticles", config);
+      }
+
+      // ========== 任务栏面板切换 ==========
+      const tbBtns = document.querySelectorAll(".tb-btn");
+      const panels = document.querySelectorAll(".float-panel");
+      let openPanel = null;
+
+      tbBtns.forEach(btn => {
+        btn.addEventListener("click", () => {
+          const target = document.getElementById(btn.dataset.panel);
+          if (openPanel === target) {
+            target.classList.remove("open");
+            btn.classList.remove("active");
+            openPanel = null;
+            return;
+          }
+          panels.forEach(p => p.classList.remove("open"));
+          tbBtns.forEach(b => b.classList.remove("active"));
+          target.classList.add("open");
+          btn.classList.add("active");
+          openPanel = target;
+        });
+      });
+
+      // 点击面板外关闭
+      document.addEventListener("mousedown", e => {
+        if (!openPanel) return;
+        if (openPanel.contains(e.target) || e.target.closest("#taskbar")) return;
+        openPanel.classList.remove("open");
+        tbBtns.forEach(b => b.classList.remove("active"));
+        openPanel = null;
+      });
+
+      // ========== 基础设置 ==========
+      const $ = id => document.getElementById(id);
+
+      $("ctrlShape").addEventListener("change", e => {
+        config.particles.shape.type = e.target.value;
+        reload();
+      });
+
+      $("ctrlSpeed").addEventListener("input", e => {
+        const v = parseFloat(e.target.value);
+        $("valSpeed").textContent = v;
+        config.particles.move.speed = v;
+        reload();
+      });
+
+      $("ctrlDir").addEventListener("change", e => {
+        config.particles.move.direction = e.target.value;
+        reload();
+      });
+
+      $("ctrlDensity").addEventListener("input", e => {
+        const v = parseInt(e.target.value);
+        $("valDensity").textContent = v;
+        config.particles.number.value = v;
+        reload();
+      });
+
+      $("ctrlPColor").addEventListener("input", e => {
+        config.particles.color.value = e.target.value;
+        reload();
+      });
+
+      $("ctrlBgColor").addEventListener("input", e => {
+        config.background.color = e.target.value;
+        reload();
+      });
+
+      $("btnUploadShape").addEventListener("click", () => $("customImageInput").click());
+
+      $("customImageInput").addEventListener("change", e => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = ev => {
+          config.particles.shape.image.src = ev.target.result;
+          config.particles.shape.type = "image";
+          $("ctrlShape").value = "image";
+          reload();
+        };
+        reader.readAsDataURL(file);
+        e.target.value = "";
+      });
+
+      // ========== 任务一：图像预处理 ==========
+      function sobelEdgeDetect(imageData) {
+        const w = imageData.width, h = imageData.height;
+        const src = imageData.data;
+        const gray = new Float32Array(w * h);
+        for (let i = 0; i < w * h; i++) {
+          gray[i] = 0.299 * src[i*4] + 0.587 * src[i*4+1] + 0.114 * src[i*4+2];
+        }
+        const gx = [-1,0,1,-2,0,2,-1,0,1], gy = [-1,-2,-1,0,0,0,1,2,1];
+        const out = new Uint8ClampedArray(w * h * 4);
+        for (let y = 1; y < h - 1; y++) {
+          for (let x = 1; x < w - 1; x++) {
+            let sx = 0, sy = 0;
+            for (let ky = -1; ky <= 1; ky++) {
+              for (let kx = -1; kx <= 1; kx++) {
+                const v = gray[(y+ky)*w+(x+kx)], ki = (ky+1)*3+(kx+1);
+                sx += v * gx[ki]; sy += v * gy[ki];
+              }
+            }
+            const mag = Math.min(255, Math.sqrt(sx*sx+sy*sy));
+            const idx = (y*w+x)*4;
+            const c = mag > 50 ? 255 : 0;
+            out[idx] = out[idx+1] = out[idx+2] = c; out[idx+3] = 255;
+          }
+        }
+        return new ImageData(out, w, h);
+      }
+
+      const edgePreview = $("edgePreview");
+      const edgeModal = $("edgeModal");
+
+      $("btnPreprocess").addEventListener("click", () => $("preprocessInput").click());
+
+      $("preprocessInput").addEventListener("change", e => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = ev => {
+          const img = new Image();
+          img.onload = () => {
+            const maxW = 500, scale = Math.min(1, maxW / img.width);
+            const w = Math.round(img.width * scale), h = Math.round(img.height * scale);
+            edgePreview.width = w; edgePreview.height = h;
+            const ctx = edgePreview.getContext("2d");
+            ctx.drawImage(img, 0, 0, w, h);
+            ctx.putImageData(sobelEdgeDetect(ctx.getImageData(0, 0, w, h)), 0, 0);
+            edgeModal.classList.add("active");
+          };
+          img.src = ev.target.result;
+        };
+        reader.readAsDataURL(file);
+        e.target.value = "";
+      });
+
+      $("btnApplyPath").addEventListener("click", () => { console.log("path ready"); edgeModal.classList.remove("active"); });
+      $("btnCloseModal").addEventListener("click", () => edgeModal.classList.remove("active"));
+      edgeModal.addEventListener("click", e => { if (e.target === edgeModal) edgeModal.classList.remove("active"); });
+
+      // ========== 任务三：多图层独立管理 ==========
+      // 图层管理器：每个图层有独立的白线坐标、中心点、缩放
+      const layers = [];
+      const layerCanvas = document.createElement("canvas");
+      layerCanvas.style.cssText = "position:fixed;top:0;left:0;width:100%;height:100%;z-index:6;pointer-events:none;";
+      document.body.appendChild(layerCanvas);
+      const layerCtx = layerCanvas.getContext("2d");
+      let layerAnimId = null;
+      let dragLayer = null, dragOffX = 0, dragOffY = 0;
+
+      function resizeLayerCanvas() {
+        layerCanvas.width = window.innerWidth;
+        layerCanvas.height = window.innerHeight;
+      }
+      resizeLayerCanvas();
+      window.addEventListener("resize", resizeLayerCanvas);
+
+      // 从描边 Canvas 提取白线坐标（RGB > 200）
+      function extractWhitePoints(canvas) {
+        const ctx = canvas.getContext("2d");
+        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const data = imgData.data;
+        const pts = [];
+        for (let y = 0; y < canvas.height; y += 2) {
+          for (let x = 0; x < canvas.width; x += 2) {
+            const idx = (y * canvas.width + x) * 4;
+            if (data[idx] > 200 && data[idx+1] > 200 && data[idx+2] > 200) {
+              pts.push({ x, y });
+            }
+          }
+        }
+        return pts;
+      }
+
+      // 添加新描边图层
+      $("btnAddEdgeLayer").addEventListener("click", () => $("preprocessInput").click());
+
+      // 拦截描边完成事件，推入图层数组
+      const origApplyBtn = $("btnApplyPath");
+      origApplyBtn.addEventListener("click", () => {
+        // 从 edgePreview 提取白线坐标
+        const whitePoints = extractWhitePoints(edgePreview);
+        if (whitePoints.length === 0) return;
+
+        const layer = {
+          id: Date.now(),
+          points: whitePoints,
+          srcW: edgePreview.width,
+          srcH: edgePreview.height,
+          cx: window.innerWidth / 2,
+          cy: window.innerHeight / 2,
+          scale: 1,
+          // 粒子流状态
+          stream: [],
+          streamCount: Math.max(10, Math.min(80, Math.floor(whitePoints.length / 5)))
+        };
+
+        // 初始化粒子流
+        for (let i = 0; i < layer.streamCount; i++) {
+          layer.stream.push({
+            progress: i / layer.streamCount,
+            speed: 0.1 + Math.random() * 0.15,
+            size: 1.5 + Math.random() * 2,
+            alpha: 0.4 + Math.random() * 0.6
+          });
+        }
+
+        layers.push(layer);
+        $("layerCount").textContent = layers.length;
+        startLayerAnimation();
+      });
+
+      // 图层拖拽（在 layerCanvas 上检测命中）
+      layerCanvas.style.pointerEvents = "auto";
+      layerCanvas.addEventListener("mousedown", e => {
+        const mx = e.clientX, my = e.clientY;
+        for (let i = layers.length - 1; i >= 0; i--) {
+          const L = layers[i];
+          const halfW = (L.srcW * L.scale) / 2;
+          const halfH = (L.srcH * L.scale) / 2;
+          if (mx >= L.cx - halfW && mx <= L.cx + halfW && my >= L.cy - halfH && my <= L.cy + halfH) {
+            dragLayer = L;
+            dragOffX = mx - L.cx;
+            dragOffY = my - L.cy;
+            layerCanvas.style.cursor = "grabbing";
+            break;
+          }
+        }
+      });
+
+      document.addEventListener("mousemove", e => {
+        if (!dragLayer) return;
+        dragLayer.cx = e.clientX - dragOffX;
+        dragLayer.cy = e.clientY - dragOffY;
+      });
+
+      document.addEventListener("mouseup", () => {
+        dragLayer = null;
+        layerCanvas.style.cursor = "default";
+      });
+
+      // 图层粒子流动画
+      function startLayerAnimation() {
+        if (layerAnimId) cancelAnimationFrame(layerAnimId);
+
+        function animate() {
+          layerCtx.clearRect(0, 0, layerCanvas.width, layerCanvas.height);
+
+          for (const L of layers) {
+            const { points, srcW, srcH, cx, cy, scale } = L;
+            const offX = cx - (srcW * scale) / 2;
+            const offY = cy - (srcH * scale) / 2;
+
+            // 绘制粒子流
+            for (const p of L.stream) {
+              p.progress += p.speed / points.length;
+              if (p.progress > 1) p.progress -= 1;
+
+              const idx = Math.floor(p.progress * (points.length - 1));
+              const pt = points[Math.min(idx, points.length - 1)];
+              const px = offX + pt.x * scale;
+              const py = offY + pt.y * scale;
+
+              // 发光外圈
+              layerCtx.save();
+              layerCtx.globalAlpha = p.alpha * 0.25;
+              layerCtx.beginPath();
+              layerCtx.arc(px, py, p.size * 3, 0, Math.PI * 2);
+              layerCtx.fillStyle = drawColor;
+              layerCtx.fill();
+
+              // 核心白点
+              layerCtx.globalAlpha = p.alpha;
+              layerCtx.beginPath();
+              layerCtx.arc(px, py, p.size, 0, Math.PI * 2);
+              layerCtx.fillStyle = "#ffffff";
+              layerCtx.fill();
+              layerCtx.restore();
+            }
+          }
+
+          layerAnimId = requestAnimationFrame(animate);
+        }
+        animate();
+      }
+
+      // 清空所有图层
+      $("btnClearLayers").addEventListener("click", () => {
+        layers.length = 0;
+        $("layerCount").textContent = "0";
+        if (layerAnimId) cancelAnimationFrame(layerAnimId);
+        layerAnimId = null;
+        layerCtx.clearRect(0, 0, layerCanvas.width, layerCanvas.height);
+      });
+
+      // ========== 任务三：3D空间 ==========
+      $("ctrlDepth").addEventListener("input", e => {
+        const v = parseInt(e.target.value);
+        $("valDepth").textContent = v;
+        config.particles.size.value = { min: Math.max(1, 3 - v * 0.02), max: 2 + v * 0.18 };
+        config.particles.opacity.value = { min: Math.max(0.05, 0.3 - v * 0.0025), max: 1 };
+        config.particles.z = { value: { min: 0, max: v }, opacityRate: 1 - v * 0.008, sizeRate: 1 + v * 0.02 };
+        reload();
+      });
+
+      const wrapper = $("perspectiveWrapper"), tspDiv = $("tsparticles");
+
+      $("ctrl3d").addEventListener("change", e => {
+        if (e.target.value === "on") {
+          wrapper.classList.add("enable3d"); wrapper.style.perspective = "1200px";
+        } else {
+          wrapper.classList.remove("enable3d"); tspDiv.style.transform = "";
+        }
+      });
+
+      document.addEventListener("mousemove", e => {
+        if (!$("ctrl3d").value || $("ctrl3d").value !== "on") return;
+        const cx = window.innerWidth / 2, cy = window.innerHeight / 2;
+        tspDiv.style.transform = `rotateX(${((cy - e.clientY) / cy) * 15}deg) rotateY(${((e.clientX - cx) / cx) * 15}deg)`;
+      });
+
+      // ========== 任务四：虚拟摄像机 ==========
+      const camera = { x: 0, y: 0, z: 1 };
+      const cameraInfo = $("cameraInfo");
+      const cameraSpeed = 5;
+      const keysDown = {};
+
+      function updateCameraInfo() {
+        cameraInfo.textContent = `X:${camera.x.toFixed(0)} Y:${camera.y.toFixed(0)} Z:${camera.z.toFixed(2)}`;
+      }
+
+      // 键盘控制（WASD 行走）
+      document.addEventListener("keydown", e => {
+        const k = e.key.toLowerCase();
+        if (["w","a","s","d"].includes(k)) {
+          keysDown[k] = true;
+          e.preventDefault();
+        }
+      });
+      document.addEventListener("keyup", e => {
+        keysDown[e.key.toLowerCase()] = false;
+      });
+
+      // 鼠标滚轮控制（视角纵深缩放）
+      document.addEventListener("wheel", e => {
+        const delta = e.deltaY > 0 ? -0.05 : 0.05;
+        camera.z = Math.max(0.2, Math.min(5, camera.z + delta));
+        updateCameraInfo();
+        applyCameraTransform();
+        e.preventDefault();
+      }, { passive: false });
+
+      // 应用摄像机变换到粒子画布和图层
+      function applyCameraTransform() {
+        // 对 tsparticles 应用缩放和平移
+        const baseTransform = tspDiv.style.transform || "";
+        const camTransform = `scale(${camera.z}) translate(${-camera.x}px, ${-camera.y}px)`;
+        tspDiv.style.transform = baseTransform ? `${baseTransform} ${camTransform}` : camTransform;
+
+        // 对图层 Canvas 也应用同样的变换
+        if (layerCanvas) {
+          layerCanvas.style.transform = `scale(${camera.z}) translate(${-camera.x}px, ${-camera.y}px)`;
+          layerCanvas.style.transformOrigin = "center center";
+        }
+      }
+
+      // 摄像机移动循环（每帧检测按键状态）
+      function cameraLoop() {
+        let moved = false;
+        if (keysDown["w"]) { camera.y -= cameraSpeed; moved = true; }
+        if (keysDown["s"]) { camera.y += cameraSpeed; moved = true; }
+        if (keysDown["a"]) { camera.x -= cameraSpeed; moved = true; }
+        if (keysDown["d"]) { camera.x += cameraSpeed; moved = true; }
+        if (moved) {
+          updateCameraInfo();
+          applyCameraTransform();
+        }
+        requestAnimationFrame(cameraLoop);
+      }
+      cameraLoop();
+
+      // ========== 任务二：路径绘制（精确寻路 + 粒子流 + 颜色控制） ==========
+      const drawCanvas = $("drawCanvas");
+      const drawCtx = drawCanvas.getContext("2d");
+      let pathPoints = [], isDrawing = false, drawMode = false, pathAnimId = null;
+      let drawColor = "#4caf50";
+
+      function resizeDrawCanvas() { drawCanvas.width = window.innerWidth; drawCanvas.height = window.innerHeight; }
+      resizeDrawCanvas(); window.addEventListener("resize", resizeDrawCanvas);
+
+      // 手绘颜色控制
+      $("ctrlDrawColor").addEventListener("input", e => { drawColor = e.target.value; });
+
+      // 绘制路径线条
+      function drawPathLine() {
+        drawCtx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
+        if (pathPoints.length < 2) return;
+        drawCtx.beginPath(); drawCtx.moveTo(pathPoints[0].x, pathPoints[0].y);
+        for (let i = 1; i < pathPoints.length; i++) drawCtx.lineTo(pathPoints[i].x, pathPoints[i].y);
+        drawCtx.strokeStyle = drawColor; drawCtx.lineWidth = 2; drawCtx.stroke();
+      }
+
+      // 手绘事件
+      drawCanvas.addEventListener("mousedown", e => { if (!drawMode) return; isDrawing = true; pathPoints = [{x:e.clientX,y:e.clientY}]; });
+      drawCanvas.addEventListener("mousemove", e => { if (!isDrawing) return; pathPoints.push({x:e.clientX,y:e.clientY}); drawPathLine(); });
+      drawCanvas.addEventListener("mouseup", () => { isDrawing = false; });
+
+      // 路径简化
+      function simplifyPath(pts, step) {
+        if (pts.length <= 1) return pts;
+        const out = [pts[0]];
+        for (let i = step; i < pts.length; i += step) out.push(pts[i]);
+        if (out[out.length-1] !== pts[pts.length-1]) out.push(pts[pts.length-1]);
+        return out;
+      }
+
+      // 精准白线坐标提取（RGB > 200 即白色描边区域）
+      function extractEdgePoints() {
+        const c = edgePreview;
+        if (!c.width || !c.height) return [];
+        const imgData = c.getContext("2d").getImageData(0, 0, c.width, c.height);
+        const data = imgData.data;
+        const pts = [];
+        const sx = window.innerWidth / c.width;
+        const sy = window.innerHeight / c.height;
+        for (let y = 0; y < c.height; y += 2) {
+          for (let x = 0; x < c.width; x += 2) {
+            const idx = (y * c.width + x) * 4;
+            if (data[idx] > 200 && data[idx+1] > 200 && data[idx+2] > 200) {
+              pts.push({ x: x * sx, y: y * sy });
+            }
+          }
+        }
+        return pts;
+      }
+
+      // 路径总长度计算
+      function calcPathMetrics(pts) {
+        const segLens = []; let totalLen = 0;
+        for (let i = 1; i < pts.length; i++) {
+          const dx = pts[i].x - pts[i-1].x, dy = pts[i].y - pts[i-1].y;
+          const len = Math.sqrt(dx * dx + dy * dy);
+          segLens.push(len); totalLen += len;
+        }
+        return { segLens, totalLen };
+      }
+
+      // 沿路径获取坐标点
+      function getPointOnPath(t, pts, segLens, totalLen) {
+        t = ((t % 1) + 1) % 1;
+        let target = t * totalLen, acc = 0;
+        for (let i = 0; i < segLens.length; i++) {
+          if (acc + segLens[i] >= target) {
+            const r = (target - acc) / segLens[i];
+            return { x: pts[i].x + (pts[i+1].x - pts[i].x) * r, y: pts[i].y + (pts[i+1].y - pts[i].y) * r };
+          }
+          acc += segLens[i];
+        }
+        return pts[pts.length - 1];
+      }
+
+      // 粒子流动画（多粒子头尾相连形成发光流体）
+      function startPathAnimation() {
+        if (pathAnimId) cancelAnimationFrame(pathAnimId);
+        if (pathPoints.length < 2) return;
+
+        const simplified = simplifyPath(pathPoints, 3);
+        const { segLens, totalLen } = calcPathMetrics(simplified);
+        if (totalLen < 10) return;
+
+        const speedFactor = parseFloat($("ctrlSpeed").value) || 2;
+        const single = $("ctrlPathStart").value === "单点开始";
+
+        // 粒子流：每隔一定距离放一个粒子，形成连续流
+        const streamSpacing = 15; // 像素间距
+        const streamCount = single ? 1 : Math.max(5, Math.min(60, Math.floor(totalLen / streamSpacing)));
+        const stream = [];
+
+        for (let i = 0; i < streamCount; i++) {
+          stream.push({
+            progress: single ? 0 : (i / streamCount),
+            speed: (0.15 + Math.random() * 0.2) * speedFactor,
+            size: 2 + Math.random() * 3,
+            alpha: 0.5 + Math.random() * 0.5
+          });
+        }
+
+        function animate() {
+          drawPathLine();
+
+          // 绘制粒子流
+          for (let i = 0; i < stream.length; i++) {
+            const p = stream[i];
+            p.progress += p.speed / (totalLen * 5);
+            if (p.progress > 1) p.progress -= 1;
+
+            const pt = getPointOnPath(p.progress, simplified, segLens, totalLen);
+
+            // 发光效果
+            drawCtx.save();
+            drawCtx.globalAlpha = p.alpha * 0.3;
+            drawCtx.beginPath();
+            drawCtx.arc(pt.x, pt.y, p.size * 3, 0, Math.PI * 2);
+            drawCtx.fillStyle = drawColor;
+            drawCtx.fill();
+
+            // 核心粒子
+            drawCtx.globalAlpha = p.alpha;
+            drawCtx.beginPath();
+            drawCtx.arc(pt.x, pt.y, p.size, 0, Math.PI * 2);
+            drawCtx.fillStyle = "#ffffff";
+            drawCtx.fill();
+            drawCtx.restore();
+          }
+
+          // 尾迹光晕（在路径上绘制渐变光带）
+          if (!single && stream.length > 1) {
+            drawCtx.save();
+            drawCtx.globalAlpha = 0.15;
+            drawCtx.lineWidth = 6;
+            drawCtx.lineCap = "round";
+            drawCtx.strokeStyle = drawColor;
+            const headPt = getPointOnPath(stream[0].progress, simplified, segLens, totalLen);
+            const tailPt = getPointOnPath(stream[stream.length - 1].progress, simplified, segLens, totalLen);
+            drawCtx.beginPath();
+            drawCtx.moveTo(tailPt.x, tailPt.y);
+            // 绘制中间几个粒子连线形成流体感
+            for (let i = 1; i < stream.length; i += 2) {
+              const mp = getPointOnPath(stream[i].progress, simplified, segLens, totalLen);
+              drawCtx.lineTo(mp.x, mp.y);
+            }
+            drawCtx.lineTo(headPt.x, headPt.y);
+            drawCtx.stroke();
+            drawCtx.restore();
+          }
+
+          pathAnimId = requestAnimationFrame(animate);
+        }
+        animate();
+      }
+
+      // 手绘模式切换
+      $("btnToggleDraw").addEventListener("click", () => {
+        drawMode = !drawMode;
+        drawCanvas.classList.toggle("active", drawMode);
+        $("btnToggleDraw").textContent = drawMode ? "关闭手绘模式" : "开启手绘模式";
+      });
+
+      // 自动识别图片轨迹
+      $("ctrlPathMode").addEventListener("change", e => {
+        if (e.target.value === "自动识别图片轨迹") {
+          const autoPts = extractEdgePoints();
+          if (autoPts.length > 0) {
+            pathPoints = simplifyPath(autoPts, 3);
+            drawCanvas.classList.add("active"); drawMode = false;
+            drawPathLine();
+          }
+        }
+      });
+
+      $("btnStartPath").addEventListener("click", startPathAnimation);
+
+      $("btnClearPath").addEventListener("click", () => {
+        if (pathAnimId) cancelAnimationFrame(pathAnimId);
+        pathAnimId = null; pathPoints = [];
+        drawCtx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
+        drawCanvas.classList.remove("active"); drawMode = false;
+        $("btnToggleDraw").textContent = "开启手绘模式";
+      });
+
+      // ========== 任务一：录制导出（修复版） ==========
+      const recordIndicator = $("recordIndicator");
+      let mediaRecorder = null, recordedChunks = [];
+      let gifRecording = false;
+
+      function getParticleCanvas() { return document.querySelector("#tsparticles canvas"); }
+
+      // 创建离屏缩小 Canvas（用于 GIF 录制，降低内存）
+      function createOffscreenCanvas(sourceCanvas, maxW) {
+        const ratio = Math.min(1, maxW / sourceCanvas.width);
+        const w = Math.round(sourceCanvas.width * ratio);
+        const h = Math.round(sourceCanvas.height * ratio);
+        const off = document.createElement("canvas");
+        off.width = w; off.height = h;
+        return { canvas: off, ctx: off.getContext("2d"), w, h };
+      }
+
+      // 下载辅助：创建链接、触发下载、清理内存
+      function downloadBlob(blob, filename) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url; a.download = filename;
+        document.body.appendChild(a); a.click(); document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+
+      // MP4 录制（30fps）
+      $("btnRecStart").addEventListener("click", () => {
+        const canvas = getParticleCanvas();
+        if (!canvas || (mediaRecorder && mediaRecorder.state === "recording")) return;
+        recordedChunks = [];
+        const stream = canvas.captureStream(30); // 30fps
+        const mime = MediaRecorder.isTypeSupported("video/webm;codecs=vp9")
+          ? "video/webm;codecs=vp9" : "video/webm";
+        mediaRecorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 4000000 });
+        mediaRecorder.ondataavailable = e => { if (e.data.size > 0) recordedChunks.push(e.data); };
+        mediaRecorder.onstop = () => {
+          if (recordedChunks.length === 0) return;
+          const blob = new Blob(recordedChunks, { type: "video/webm" });
+          downloadBlob(blob, "粒子录制.webm");
+          recordedChunks = [];
+          recordIndicator.classList.remove("active");
+        };
+        mediaRecorder.start(100); // 每100ms收集一次数据
+        recordIndicator.classList.add("active");
+      });
+
+      // 停止 MP4 录制
+      $("btnRecMp4").addEventListener("click", () => {
+        if (!mediaRecorder || mediaRecorder.state !== "recording") return;
+        mediaRecorder.stop();
+      });
+
+      // GIF 录制（15fps，离屏缩小，5秒自动停止）
+      $("btnRecGif").addEventListener("click", () => {
+        const canvas = getParticleCanvas();
+        if (!canvas || gifRecording) return;
+        gifRecording = true;
+        recordIndicator.classList.add("active");
+
+        const offscreen = createOffscreenCanvas(canvas, 800); // 缩小到800px宽
+        const gif = new GIF({
+          workers: 2,
+          quality: 10,
+          width: offscreen.w,
+          height: offscreen.h,
+          workerScript: "https://cdn.jsdelivr.net/npm/gif.js@0.2.0/dist/gif.worker.js"
+        });
+
+        // 15fps = 每66ms一帧
+        const gifInterval = setInterval(() => {
+          offscreen.ctx.drawImage(canvas, 0, 0, offscreen.w, offscreen.h);
+          gif.addFrame(offscreen.ctx, { copy: true, delay: 66 });
+        }, 66);
+
+        // 5秒后自动停止
+        setTimeout(() => {
+          clearInterval(gifInterval);
+          gif.on("finished", blob => {
+            downloadBlob(blob, "粒子录制.gif");
+            gifRecording = false;
+            recordIndicator.classList.remove("active");
+          });
+          gif.render();
+        }, 5000);
+      });
+    })();
+  </script>
+</body>
+</html>
